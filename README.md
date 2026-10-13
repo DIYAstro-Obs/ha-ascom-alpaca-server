@@ -68,6 +68,12 @@ The position decides, not the state text: Home Assistant reports a cover that st
 
 A command that the cover accepts but does not carry out (for example a locked E-STOP in the firmware) is not an Alpaca error, the shutter status simply stays as it is. If Home Assistant itself refuses the command, the client gets an error with the reason. For safety decisions use a SafetyMonitor ([ASCOM Alpaca Safety](https://github.com/DIYAstro-Obs/ha-ascom-alpaca-safety)) as well.
 
+### Read-only (status only)
+
+When Home Assistant itself controls the roof (for example an automation that opens and closes it) and the astronomy software should only show whether it is open or closed, switch on **Read-only (status only)** in the same options step. The status stays readable, but `OpenShutter`, `CloseShutter` and `AbortSlew` are refused with the ASCOM error `InvalidOperation` (0x40B) and the message that the roof is controlled by Home Assistant. The cover is not touched. The option is off by default.
+
+`CanSetShutter` stays true on purpose: N.I.N.A. does not read the shutter status of a Dome that says it cannot set the shutter (it shows "none"). Leave out the sequence instructions that open or close the dome shutter in that case, they would report the error.
+
 ## Security
 
 The Alpaca protocol has **no login**. Everyone who can reach the port of the server (default 5555) can read and use every mapped device: switch the switches, move the roof, turn the flat panel on. Therefore:
