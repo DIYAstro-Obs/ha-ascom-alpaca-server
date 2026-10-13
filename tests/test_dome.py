@@ -227,3 +227,147 @@ def test_the_read_only_option_of_the_mapping_reaches_the_device():
 
     registry = devices({"dome_cover_entity": COVER, "dome_read_only": False})
     assert asyncio.run(registry.get_device("dome", 0).handler("openshutter", {})) == {"Value": None}
+
+
+# --- OpenShutter only while the safety entity is safe ---------------------------------------------
+SAFETY = "binary_sensor.observatory_safety"
+
+
+def closed_roof(safety_state):
+    """A closed roof; the safety entity has the state (None: there is no such entity)."""
+    hass = FakeHass()
+    hass.states.set(COVER, "closed", {"current_position": 0})
+    if safety_state is not None:
+        hass.states.set(SAFETY, safety_state)
+    return hass
+
+
+def guarded_handler(hass, read_only=False):
+    channel = ha_bridge._build_dome_channel(hass, COVER, SAFETY)
+    guard = ha_bridge._build_open_guard(hass, SAFETY)
+    return dome.create_dome_handler(
+        channel, device_name="HA Dome", read_only=read_only, open_guard=guard
+    )
+
+
+def test_the_roof_opens_while_the_safety_entity_is_off():
+    hass = closed_roof("off")
+    assert call(guarded_handler(hass), "openshutter") == {"Value": None}
+    assert hass.services.calls == [("cover", "open_cover", {"entity_id": COVER})]
+
+
+@pytest.mark.parametrize("action", ["openshutter", "OpenShutter"])
+def test_the_roof_is_not_opened_while_the_safety_entity_is_on(action):
+    hass = closed_roof("on")
+    result = call(guarded_handler(hass), action)
+    assert result["ErrorNumber"] == 0x40B
+    assert result["Value"] is None
+    assert action in result["ErrorMessage"]
+    assert SAFETY in result["ErrorMessage"]
+    assert "unsafe" in result["ErrorMessage"]
+    assert hass.services.calls == []
+
+
+@pytest.mark.parametrize("state", ["unavailable", "unknown", None, "", "maybe"])
+def test_a_safety_entity_that_cannot_tell_keeps_the_roof_closed(state):
+    hass = closed_roof(state)
+    result = call(guarded_handler(hass), "openshutter")
+    assert result["ErrorNumber"] == 0x40B
+    assert SAFETY in result["ErrorMessage"]
+    assert hass.services.calls == []
+    if state in ("unavailable", "unknown", None):
+        assert "unavailable" in result["ErrorMessage"]
+
+
+@pytest.mark.parametrize("state", ["on", "unavailable", None])
+def test_closing_and_stopping_are_never_guarded(state):
+    hass = closed_roof(state)
+    handler = guarded_handler(hass)
+    assert call(handler, "closeshutter") == {"Value": None}
+    assert call(handler, "abortslew") == {"Value": None}
+    assert hass.services.calls == [
+        ("cover", "close_cover", {"entity_id": COVER}),
+        ("cover", "stop_cover", {"entity_id": COVER}),
+    ]
+
+
+def test_the_guard_is_asked_for_opening_only():
+    asked = []
+    channel = ha_bridge._build_dome_channel(closed_roof(None), COVER)
+    handler = dome.create_dome_handler(
+        channel, open_guard=lambda: asked.append("asked")  # returns None: allowed
+    )
+    call(handler, "closeshutter")
+    call(handler, "abortslew")
+    call(handler, "shutterstatus")
+    assert asked == []
+    call(handler, "openshutter")
+    assert asked == ["asked"]
+
+
+def test_the_status_stays_readable_whatever_the_safety_entity_says():
+    hass = closed_roof("on")
+    handler = guarded_handler(hass)
+    assert call(handler, "shutterstatus")["Value"] == dome.SHUTTER_CLOSED
+    assert call(handler, "cansetshutter")["Value"] is True
+
+
+def test_the_guard_follows_the_state_at_every_command():
+    hass = closed_roof("on")
+    handler = guarded_handler(hass)
+    assert call(handler, "openshutter")["ErrorNumber"] == 0x40B
+    hass.states.set(SAFETY, "off")
+    assert call(handler, "openshutter") == {"Value": None}
+    hass.states.set(SAFETY, "on")
+    assert call(handler, "openshutter")["ErrorNumber"] == 0x40B
+    assert hass.services.calls == [("cover", "open_cover", {"entity_id": COVER})]
+
+
+def test_a_read_only_dome_refuses_before_the_safety_entity_is_asked():
+    hass = closed_roof("off")
+    result = call(guarded_handler(hass, read_only=True), "openshutter")
+    assert result["ErrorNumber"] == 0x40B
+    assert "read-only" in result["ErrorMessage"]
+    assert hass.services.calls == []
+
+
+def test_the_description_names_the_safety_entity_only_when_there_is_one():
+    hass = closed_roof("off")
+    with_check = call(guarded_handler(hass), "description")["Value"]
+    assert COVER in with_check and SAFETY in with_check
+    assert SAFETY not in call(handler_for(hass), "description")["Value"]
+
+
+def test_the_safety_option_of_the_mapping_reaches_the_device():
+    hass = closed_roof("on")
+    registry = registry_module.AlpacaDeviceRegistry()
+    ha_bridge.rebuild_devices(
+        registry, hass, {"dome_cover_entity": COVER, "dome_safety_entity": SAFETY}
+    )
+    device = registry.get_device("dome", 0)
+    assert asyncio.run(device.handler("openshutter", {}))["ErrorNumber"] == 0x40B
+    hass.states.set(SAFETY, "off")
+    assert asyncio.run(device.handler("openshutter", {})) == {"Value": None}
+
+
+@pytest.mark.parametrize("options", [{}, {"dome_safety_entity": ""}])
+def test_without_a_safety_entity_there_is_no_check(options):
+    # nothing runs into the void: no entity configured means the command goes through as before
+    hass = FakeHass()  # not even the safety entity exists
+    registry = registry_module.AlpacaDeviceRegistry()
+    ha_bridge.rebuild_devices(registry, hass, {"dome_cover_entity": COVER, **options})
+    device = registry.get_device("dome", 0)
+    assert asyncio.run(device.handler("openshutter", {})) == {"Value": None}
+    assert hass.services.calls == [("cover", "open_cover", {"entity_id": COVER})]
+
+
+def test_a_configured_safety_entity_that_does_not_exist_keeps_the_roof_closed():
+    hass = FakeHass()
+    registry = registry_module.AlpacaDeviceRegistry()
+    ha_bridge.rebuild_devices(
+        registry, hass, {"dome_cover_entity": COVER, "dome_safety_entity": SAFETY}
+    )
+    result = asyncio.run(registry.get_device("dome", 0).handler("openshutter", {}))
+    assert result["ErrorNumber"] == 0x40B
+    assert "unavailable" in result["ErrorMessage"]
+    assert hass.services.calls == []

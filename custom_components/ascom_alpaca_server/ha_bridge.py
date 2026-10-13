@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -46,6 +47,7 @@ from .const import (
     CONF_CALIBRATOR_ONOFF_ENTITY,
     CONF_DOME_COVER_ENTITY,
     CONF_DOME_READ_ONLY,
+    CONF_DOME_SAFETY_ENTITY,
     CONF_OBSERVING_CONDITIONS,
     CONF_SWITCH_ENTITIES,
     CONF_SWITCH_NAMES,
@@ -173,11 +175,13 @@ def rebuild_devices(
     # --- Dome (roll-off roof from a cover entity) ---
     dome_cover: str = options.get(CONF_DOME_COVER_ENTITY, "")
     if dome_cover:
-        channel_dome = _build_dome_channel(hass, dome_cover)
+        dome_safety: str = options.get(CONF_DOME_SAFETY_ENTITY, "")
+        channel_dome = _build_dome_channel(hass, dome_cover, dome_safety)
         handler_dome = create_dome_handler(
             channel_dome,
             device_name="HA Dome",
             read_only=bool(options.get(CONF_DOME_READ_ONLY, False)),
+            open_guard=_build_open_guard(hass, dome_safety) if dome_safety else None,
         )
         device_number_dome = registry.allocate_number(DEVICE_TYPE_DOME)
         registry.add_device(
@@ -635,8 +639,38 @@ def _cover_shutter_status(state: Any) -> int:
     return SHUTTER_ERROR
 
 
-def _build_dome_channel(hass: HomeAssistant, cover_entity: str) -> DomeChannel:
-    """Create a DomeChannel (shutter only) from a Home Assistant cover entity."""
+def _build_open_guard(hass: HomeAssistant, safety_entity: str) -> Callable[[], str | None]:
+    """Allow opening the roof only while the safety entity is ``off`` (the device class safety: on is unsafe).
+
+    Anything else keeps the roof closed: ``on``, but also ``unavailable``, ``unknown``, a missing
+    entity or any other state. A check that cannot tell must not open the roof, and the reason
+    reaches the client in the error message. It is read at every command, so a changed option or
+    a changed state applies at once.
+    """
+
+    def _guard() -> str | None:
+        state = hass.states.get(safety_entity)
+        if _has_no_value(state):
+            return f"{safety_entity} is unavailable, the roof opens only while it reports safe"
+        if state.state == "off":
+            return None
+        if state.state == "on":
+            return f"{safety_entity} reports unsafe, the roof opens only while it reports safe"
+        return (
+            f"{safety_entity} reports '{state.state}', "
+            "the roof opens only while it reports safe"
+        )
+
+    return _guard
+
+
+def _build_dome_channel(
+    hass: HomeAssistant, cover_entity: str, safety_entity: str = ""
+) -> DomeChannel:
+    """Create a DomeChannel (shutter only) from a Home Assistant cover entity.
+
+    ``safety_entity`` only goes into the description: the check itself is the open guard.
+    """
 
     async def _get_shutter_status() -> int:
         return _cover_shutter_status(hass.states.get(cover_entity))
@@ -655,7 +689,11 @@ def _build_dome_channel(hass: HomeAssistant, cover_entity: str) -> DomeChannel:
 
     return DomeChannel(
         name=cover_entity,
-        description=f"HA Dome (shutter: {cover_entity})",
+        description=(
+            f"HA Dome (shutter: {cover_entity}"
+            + (f", opens only while {safety_entity} is safe" if safety_entity else "")
+            + ")"
+        ),
         get_shutter_status=_get_shutter_status,
         open_shutter=_open_shutter,
         close_shutter=_close_shutter,

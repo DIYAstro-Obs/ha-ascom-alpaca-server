@@ -12,11 +12,17 @@ read the shutter status of a dome that cannot set the shutter; open, close and
 abort are refused with an ASCOM "invalid operation" error and the cover is not
 touched.
 
+The roof can also be opened only while a safety check allows it: an optional
+guard is asked before ``OpenShutter`` and answers with the reason when the
+roof must not be opened. Closing and stopping are never guarded (they are the
+safe direction). A read-only dome refuses the command before the guard is asked.
+
 All platform-specific I/O is abstracted behind a DomeChannel callback.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from ..models import ActionHandler, DomeChannel
@@ -90,6 +96,7 @@ def create_dome_handler(
     channel: DomeChannel,
     device_name: str = "Dome",
     read_only: bool = False,
+    open_guard: Callable[[], str | None] | None = None,
 ) -> ActionHandler:
     """Create an Alpaca Dome action handler.
 
@@ -97,6 +104,8 @@ def create_dome_handler(
         channel: Abstract shutter channel (roll-off roof).
         device_name: Name reported by the Alpaca ``name`` property.
         read_only: Only the status can be read; open, close and abort are refused.
+        open_guard: Asked before OpenShutter; returns None when the roof may be
+            opened, otherwise the reason why not (the command is then refused).
 
     Returns:
         An async action handler suitable for ``AlpacaDevice.handler``.
@@ -134,6 +143,11 @@ def create_dome_handler(
             return _read_only(action)
 
         if action_lower == "openshutter":
+            reason = open_guard() if open_guard is not None else None
+            if reason:
+                return driver_error(
+                    ERROR_INVALID_OPERATION, f"'{action}' is refused: {reason}"
+                )
             await channel.open_shutter()
             return {"Value": None}
 

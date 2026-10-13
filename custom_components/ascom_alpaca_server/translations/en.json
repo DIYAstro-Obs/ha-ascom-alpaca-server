@@ -66,9 +66,11 @@
                 "description": "Expose a Home Assistant cover entity as an Alpaca Dome with a shutter. Open, close and stop use the cover services. The shutter status is Open or Closed only when the cover reports the position 100 % or 0 %, Opening or Closing while it moves and Error when it stands halfway or is unavailable. Leave the field empty to remove the Dome.",
                 "data": {
                     "dome_cover_entity": "Cover entity (roof)",
-                    "dome_read_only": "Read-only (status only)"
+                    "dome_read_only": "Read-only (status only)",
+                    "dome_safety_entity": "Safety entity (open only while it is safe)"
                 },
                 "data_description": {
+                    "dome_safety_entity": "A binary sensor of the device class safety, for example the master sensor of ASCOM Alpaca Safety. The astronomy software can open the roof only while this sensor is off (safe). While it is on (unsafe), unavailable or unknown, OpenShutter is refused with an error. Closing and stopping are never refused. Leave the field empty for no check. This protects the way through the Alpaca server only, not the control in Home Assistant.",
                     "dome_read_only": "Use this when Home Assistant controls the roof itself (for example an automation) and the astronomy software only shows whether it is open or closed. The status stays readable; open, close and stop from the astronomy software are refused with an error."
                 }
             },

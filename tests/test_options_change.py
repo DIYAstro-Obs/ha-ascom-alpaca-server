@@ -288,3 +288,24 @@ def test_switching_the_dome_to_read_only_takes_effect_without_a_restart():
 
     setup.change(dome_read_only=False)
     assert asyncio.run(setup.device("dome").handler("closeshutter", {})) == {"Value": None}
+
+
+def test_switching_the_open_check_on_and_off_takes_effect_without_a_restart():
+    setup = Setup({"dome_cover_entity": "cover.roof"})
+    setup.hass.states.set("binary_sensor.safety", "on")
+    assert asyncio.run(setup.device("dome").handler("openshutter", {})) == {"Value": None}
+    starts = FakeServer.starts
+
+    setup.change(dome_safety_entity="binary_sensor.safety")
+
+    refused = asyncio.run(setup.device("dome").handler("openshutter", {}))
+    assert refused["ErrorNumber"] == 0x40B
+    assert FakeServer.starts == starts  # only the devices were built again
+    assert setup.reloads == []
+
+    setup.hass.states.set("binary_sensor.safety", "off")
+    assert asyncio.run(setup.device("dome").handler("openshutter", {})) == {"Value": None}
+
+    setup.change(dome_safety_entity="")
+    setup.hass.states.set("binary_sensor.safety", "on")
+    assert asyncio.run(setup.device("dome").handler("openshutter", {})) == {"Value": None}

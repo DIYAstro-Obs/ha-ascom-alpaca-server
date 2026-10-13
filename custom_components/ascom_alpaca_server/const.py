@@ -25,6 +25,7 @@ CONF_CALIBRATOR_ONOFF_ENTITY = "calibrator_onoff_entity"
 CONF_CALIBRATOR_BRIGHTNESS_ENTITY = "calibrator_brightness_entity"
 CONF_DOME_COVER_ENTITY = "dome_cover_entity"
 CONF_DOME_READ_ONLY = "dome_read_only"  # the roof is controlled elsewhere: the status only
+CONF_DOME_SAFETY_ENTITY = "dome_safety_entity"  # OpenShutter only while this entity is off (safe)
 
 # Entities that can be exposed as an Alpaca switch: each has turn_on and turn_off in its own domain
 SWITCH_DOMAINS = ("switch", "input_boolean", "light", "fan")

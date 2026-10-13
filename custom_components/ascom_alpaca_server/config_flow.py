@@ -20,6 +20,7 @@ from .const import (
     CONF_CALIBRATOR_ONOFF_ENTITY,
     CONF_DOME_COVER_ENTITY,
     CONF_DOME_READ_ONLY,
+    CONF_DOME_SAFETY_ENTITY,
     CONF_OBSERVING_CONDITIONS,
     CONF_SWITCH_ENTITIES,
     CONF_SWITCH_NAMES,
@@ -150,7 +151,12 @@ class AlpacaServerOptionsFlow(config_entries.OptionsFlow):
         dome_summary = "not configured"
         if dome_cover:
             read_only = self._config_entry.options.get(CONF_DOME_READ_ONLY, False)
-            dome_summary = f"✅ {dome_cover}" + (", read-only" if read_only else "")
+            dome_safety = self._config_entry.options.get(CONF_DOME_SAFETY_ENTITY, "")
+            dome_summary = (
+                f"✅ {dome_cover}"
+                + (", read-only" if read_only else "")
+                + (", open only when safe" if dome_safety else "")
+            )
 
         menu_options = {
             "general_settings": "⚙️ General settings (Port, Discovery)",
@@ -390,15 +396,23 @@ class AlpacaServerOptionsFlow(config_entries.OptionsFlow):
             options[CONF_DOME_READ_ONLY] = bool(
                 user_input.get(CONF_DOME_READ_ONLY, False)
             )
+            options[CONF_DOME_SAFETY_ENTITY] = user_input.get(
+                CONF_DOME_SAFETY_ENTITY, ""
+            )
             return self.async_create_entry(title="", data=options)
 
         current = self._config_entry.options.get(CONF_DOME_COVER_ENTITY, "")
         read_only = bool(self._config_entry.options.get(CONF_DOME_READ_ONLY, False))
+        current_safety = self._config_entry.options.get(CONF_DOME_SAFETY_ENTITY, "")
 
         # Only set a default when there is a stored entity (an empty field removes the Dome)
         cover_kwargs: dict[str, Any] = {}
         if current:
             cover_kwargs["default"] = current
+        # The same for the safety entity (an empty field means: no check)
+        safety_kwargs: dict[str, Any] = {}
+        if current_safety:
+            safety_kwargs["default"] = current_safety
 
         return self.async_show_form(
             step_id="map_dome",
@@ -412,6 +426,13 @@ class AlpacaServerOptionsFlow(config_entries.OptionsFlow):
                     vol.Optional(
                         CONF_DOME_READ_ONLY, default=read_only
                     ): selector.BooleanSelector(),
+                    vol.Optional(
+                        CONF_DOME_SAFETY_ENTITY, **safety_kwargs
+                    ): selector.EntitySelector(
+                        selector.EntitySelectorConfig(
+                            domain="binary_sensor", device_class="safety"
+                        ),
+                    ),
                 }
             ),
         )
