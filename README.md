@@ -74,6 +74,14 @@ When Home Assistant itself controls the roof (for example an automation that ope
 
 `CanSetShutter` stays true on purpose: N.I.N.A. does not read the shutter status of a Dome that says it cannot set the shutter (it shows "none"). Leave out the sequence instructions that open or close the dome shutter in that case, they would report the error.
 
+### Open only while safe
+
+Select a **Safety entity** in the same options step and the astronomy software can open the roof only while that entity reports safe. Choose a `binary_sensor` of the device class `safety`, for example `Observatory Safety` of [ASCOM Alpaca Safety](https://github.com/DIYAstro-Obs/ha-ascom-alpaca-safety). By the Home Assistant convention for that device class **on means unsafe**, so `OpenShutter` goes through only while the entity is `off`. In every other case it is refused with the ASCOM error `InvalidOperation` (0x40B) and a message that names the entity and its state: `on` (unsafe), `unavailable`, `unknown`, any other state, or an entity that does not exist (any more). A check that cannot tell keeps the roof closed. The state is read at every command.
+
+`CloseShutter` and `AbortSlew` are never refused (closing is the safe direction) and the shutter status stays readable. The field is empty by default: there is no check and the commands behave as without the option. With **Read-only** switched on the commands are refused before this check is made.
+
+The check protects only the way through the Alpaca server (astronomy software, server, cover). It does not stop a button or an automation in Home Assistant, or the controller itself, from opening the roof.
+
 ## Security
 
 The Alpaca protocol has **no login**. Everyone who can reach the port of the server (default 5555) can read and use every mapped device: switch the switches, move the roof, turn the flat panel on. Therefore:
