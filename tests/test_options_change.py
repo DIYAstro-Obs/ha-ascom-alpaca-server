@@ -272,3 +272,19 @@ def test_a_mapping_that_computes_nothing_before_and_after_does_not_reload():
     setup = Setup({"observing_conditions": {"temperature": ["sensor.t"]}})
     setup.change(observing_conditions={"temperature": ["sensor.t"], "windspeed": ["sensor.w"]})
     assert setup.reloads == []
+
+
+def test_switching_the_dome_to_read_only_takes_effect_without_a_restart():
+    setup = Setup({"dome_cover_entity": "cover.roof"})
+    assert asyncio.run(setup.device("dome").handler("openshutter", {})) == {"Value": None}
+    starts = FakeServer.starts
+
+    setup.change(dome_read_only=True)
+
+    refused = asyncio.run(setup.device("dome").handler("openshutter", {}))
+    assert refused["ErrorNumber"] == 0x40B
+    assert FakeServer.starts == starts  # only the devices were built again
+    assert setup.reloads == []
+
+    setup.change(dome_read_only=False)
+    assert asyncio.run(setup.device("dome").handler("closeshutter", {})) == {"Value": None}

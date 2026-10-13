@@ -19,6 +19,7 @@ from .const import (
     CONF_CALIBRATOR_BRIGHTNESS_ENTITY,
     CONF_CALIBRATOR_ONOFF_ENTITY,
     CONF_DOME_COVER_ENTITY,
+    CONF_DOME_READ_ONLY,
     CONF_OBSERVING_CONDITIONS,
     CONF_SWITCH_ENTITIES,
     CONF_SWITCH_NAMES,
@@ -146,7 +147,10 @@ class AlpacaServerOptionsFlow(config_entries.OptionsFlow):
             cal_summary = "not configured"
 
         dome_cover = self._config_entry.options.get(CONF_DOME_COVER_ENTITY, "")
-        dome_summary = f"✅ {dome_cover}" if dome_cover else "not configured"
+        dome_summary = "not configured"
+        if dome_cover:
+            read_only = self._config_entry.options.get(CONF_DOME_READ_ONLY, False)
+            dome_summary = f"✅ {dome_cover}" + (", read-only" if read_only else "")
 
         menu_options = {
             "general_settings": "⚙️ General settings (Port, Discovery)",
@@ -383,9 +387,13 @@ class AlpacaServerOptionsFlow(config_entries.OptionsFlow):
             options[CONF_DOME_COVER_ENTITY] = user_input.get(
                 CONF_DOME_COVER_ENTITY, ""
             )
+            options[CONF_DOME_READ_ONLY] = bool(
+                user_input.get(CONF_DOME_READ_ONLY, False)
+            )
             return self.async_create_entry(title="", data=options)
 
         current = self._config_entry.options.get(CONF_DOME_COVER_ENTITY, "")
+        read_only = bool(self._config_entry.options.get(CONF_DOME_READ_ONLY, False))
 
         # Only set a default when there is a stored entity (an empty field removes the Dome)
         cover_kwargs: dict[str, Any] = {}
@@ -401,6 +409,9 @@ class AlpacaServerOptionsFlow(config_entries.OptionsFlow):
                     ): selector.EntitySelector(
                         selector.EntitySelectorConfig(domain="cover"),
                     ),
+                    vol.Optional(
+                        CONF_DOME_READ_ONLY, default=read_only
+                    ): selector.BooleanSelector(),
                 }
             ),
         )

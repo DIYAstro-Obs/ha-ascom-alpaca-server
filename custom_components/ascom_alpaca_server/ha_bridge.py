@@ -45,6 +45,7 @@ from .const import (
     CONF_CALIBRATOR_BRIGHTNESS_ENTITY,
     CONF_CALIBRATOR_ONOFF_ENTITY,
     CONF_DOME_COVER_ENTITY,
+    CONF_DOME_READ_ONLY,
     CONF_OBSERVING_CONDITIONS,
     CONF_SWITCH_ENTITIES,
     CONF_SWITCH_NAMES,
@@ -173,7 +174,11 @@ def rebuild_devices(
     dome_cover: str = options.get(CONF_DOME_COVER_ENTITY, "")
     if dome_cover:
         channel_dome = _build_dome_channel(hass, dome_cover)
-        handler_dome = create_dome_handler(channel_dome, device_name="HA Dome")
+        handler_dome = create_dome_handler(
+            channel_dome,
+            device_name="HA Dome",
+            read_only=bool(options.get(CONF_DOME_READ_ONLY, False)),
+        )
         device_number_dome = registry.allocate_number(DEVICE_TYPE_DOME)
         registry.add_device(
             AlpacaDevice(

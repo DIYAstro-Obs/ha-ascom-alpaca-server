@@ -5,6 +5,13 @@ close, abort and the shutter status. Azimuth, altitude, slaving, parking and
 homing are not present (the Can* flags are false, the movements report
 "not implemented").
 
+A dome can be read-only: the roof is controlled elsewhere (for example by a
+Home Assistant automation) and the astronomy software only reads the shutter
+status. ``CanSetShutter`` stays true, because clients such as N.I.N.A. do not
+read the shutter status of a dome that cannot set the shutter; open, close and
+abort are refused with an ASCOM "invalid operation" error and the cover is not
+touched.
+
 All platform-specific I/O is abstracted behind a DomeChannel callback.
 """
 
@@ -13,7 +20,12 @@ from __future__ import annotations
 from typing import Any
 
 from ..models import ActionHandler, DomeChannel
-from ._common import bad_request, common_device_info
+from ._common import (
+    ERROR_INVALID_OPERATION,
+    bad_request,
+    common_device_info,
+    driver_error,
+)
 
 # ShutterStatus enum values (ASCOM spec)
 SHUTTER_OPEN = 0
@@ -54,6 +66,18 @@ _NOT_IMPLEMENTED = (
 )
 
 
+# The commands that move the roof (refused when the dome is read-only)
+_COMMANDS = ("openshutter", "closeshutter", "abortslew")
+
+
+def _read_only(action: str) -> dict[str, Any]:
+    return driver_error(
+        ERROR_INVALID_OPERATION,
+        f"'{action}' is refused: the roof is controlled by Home Assistant "
+        "(read-only), only the shutter status can be read",
+    )
+
+
 def _not_implemented(action: str) -> dict[str, Any]:
     return {
         "Value": None,
@@ -65,12 +89,14 @@ def _not_implemented(action: str) -> dict[str, Any]:
 def create_dome_handler(
     channel: DomeChannel,
     device_name: str = "Dome",
+    read_only: bool = False,
 ) -> ActionHandler:
     """Create an Alpaca Dome action handler.
 
     Args:
         channel: Abstract shutter channel (roll-off roof).
         device_name: Name reported by the Alpaca ``name`` property.
+        read_only: Only the status can be read; open, close and abort are refused.
 
     Returns:
         An async action handler suitable for ``AlpacaDevice.handler``.
@@ -88,7 +114,8 @@ def create_dome_handler(
             return {"Value": device_name}
 
         if action_lower == "description":
-            return {"Value": channel.description}
+            suffix = " (read-only)" if read_only else ""
+            return {"Value": f"{channel.description}{suffix}"}
 
         if action_lower in (
             "driverinfo",
@@ -102,6 +129,9 @@ def create_dome_handler(
 
         if action_lower == "shutterstatus":
             return {"Value": await channel.get_shutter_status()}
+
+        if read_only and action_lower in _COMMANDS:
+            return _read_only(action)
 
         if action_lower == "openshutter":
             await channel.open_shutter()

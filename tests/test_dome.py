@@ -176,3 +176,54 @@ def test_the_dome_exists_only_with_a_cover_entity():
     assert device.unique_id == registry.unique_id_for("internal:dome")
     assert device.is_external is False
     assert registry.get_device("dome", 0) is device
+
+
+# --- read-only: the status can be read, nothing is moved -----------------------------------------
+def read_only_handler(hass, entity=COVER):
+    channel = ha_bridge._build_dome_channel(hass, entity)
+    return dome.create_dome_handler(channel, device_name="HA Dome", read_only=True)
+
+
+def test_a_read_only_dome_reports_the_status_and_still_says_it_can_set_the_shutter():
+    hass = FakeHass()
+    hass.states.set(COVER, "open", {"current_position": 100})
+    handler = read_only_handler(hass)
+    assert call(handler, "shutterstatus")["Value"] == dome.SHUTTER_OPEN
+    hass.states.set(COVER, "closed", {"current_position": 0})
+    assert call(handler, "shutterstatus")["Value"] == dome.SHUTTER_CLOSED
+    # N.I.N.A. does not read the shutter status of a dome that cannot set the shutter (it shows "none")
+    assert call(handler, "cansetshutter")["Value"] is True
+
+
+@pytest.mark.parametrize("action", ["openshutter", "closeshutter", "abortslew", "OpenShutter"])
+def test_a_read_only_dome_refuses_the_commands_and_does_not_touch_the_cover(action):
+    hass = FakeHass()
+    hass.states.set(COVER, "closed", {"current_position": 0})
+    result = call(read_only_handler(hass), action)
+    assert result["ErrorNumber"] == 0x40B
+    assert "read-only" in result["ErrorMessage"]
+    assert action in result["ErrorMessage"]
+    assert hass.services.calls == []
+
+
+def test_a_read_only_dome_says_so_in_its_description():
+    handler = read_only_handler(FakeHass())
+    assert call(handler, "description")["Value"].endswith("(read-only)")
+    assert "read-only" not in call(handler_for(FakeHass()), "description")["Value"]
+
+
+def test_the_dome_is_not_read_only_by_default():
+    hass = FakeHass()
+    hass.states.set(COVER, "closed", {"current_position": 0})
+    handler = ha_bridge.create_dome_handler(ha_bridge._build_dome_channel(hass, COVER), device_name="HA Dome")
+    assert call(handler, "openshutter") == {"Value": None}
+    assert hass.services.calls == [("cover", "open_cover", {"entity_id": COVER})]
+
+
+def test_the_read_only_option_of_the_mapping_reaches_the_device():
+    registry = devices({"dome_cover_entity": COVER, "dome_read_only": True})
+    device = registry.get_device("dome", 0)
+    assert asyncio.run(device.handler("openshutter", {}))["ErrorNumber"] == 0x40B
+
+    registry = devices({"dome_cover_entity": COVER, "dome_read_only": False})
+    assert asyncio.run(registry.get_device("dome", 0).handler("openshutter", {})) == {"Value": None}
