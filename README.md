@@ -25,18 +25,15 @@ This project is not affiliated with or endorsed by the ASCOM Initiative.
 
 ## Installation
 
-### Via HACS (recommended)
+<!-- ha-marketplace:exclude-start -->
+The integration is installed manually. It is not offered in the Home Assistant Marketplace (the successor of HACS) for now.
 
-1. Make sure [HACS](https://hacs.xyz/) is installed.
-2. Open **HACS**, click the three dots in the top right corner and select **Custom repositories**.
-3. Paste `https://github.com/DIYAstro-Obs/ha-ascom-alpaca-server`, select **Integration** as the category and click **Add**.
-4. Find **ASCOM Alpaca Server** in the list and click **Download**.
-5. Restart Home Assistant.
+1. Download this repository (**Code** -> **Download ZIP**) and unpack it.
+2. Copy the `custom_components/ascom_alpaca_server` folder into the `custom_components` folder of your Home Assistant configuration (next to `configuration.yaml`; create `custom_components` if it does not exist).
+3. Restart Home Assistant.
 
-### Manual installation
-
-1. Copy the `custom_components/ascom_alpaca_server` folder to the `custom_components` directory of your Home Assistant.
-2. Restart Home Assistant.
+To update, replace the folder with the new version and restart Home Assistant.
+<!-- ha-marketplace:exclude-end -->
 
 Then go to **Settings -> Devices & Services -> Add Integration** and search for **ASCOM Alpaca Server**.
 
@@ -160,6 +157,7 @@ What the server does for every device, so that a handler does not have to:
 
 [ASCOM Alpaca Safety](https://github.com/DIYAstro-Obs/ha-ascom-alpaca-safety) uses this API to expose its `SafetyMonitor`.
 
+<!-- ha-marketplace:exclude-start -->
 ## Development
 
 The project is structured with a strict separation between:
@@ -182,3 +180,4 @@ Run the unit tests with `python -m pytest`. Only `pytest` is required; Home Assi
 `HA_URL` and `HA_TOKEN` may stay in the file, but `deploy.ps1` does not use them.
 
 Run `.\deploy.ps1 -DryRun` first: it prints the target (`user@host:port`), the auth mode and the planned steps without connecting.
+<!-- ha-marketplace:exclude-end -->
