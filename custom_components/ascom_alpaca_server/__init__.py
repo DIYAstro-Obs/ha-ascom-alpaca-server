@@ -5,7 +5,6 @@ from __future__ import annotations
 import logging
 from typing import Any, Awaitable, Callable
 
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import Event, HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
@@ -16,24 +15,19 @@ from .const import (
     ALPACA_SERVER_API_KEY,
     CONF_ALPACA_DISCOVERY,
     CONF_ALPACA_PORT,
-    DATA_DERIVED,
-    DATA_FLAGS,
-    DATA_LISTEN,
-    DATA_REGISTRY,
-    DATA_SERVER,
     DEFAULT_ALPACA_DISCOVERY,
     DEFAULT_ALPACA_PORT,
     DOMAIN,
     PLATFORMS,
 )
-from .ha_bridge import rebuild_devices
+from .data import AlpacaServerConfigEntry, ServerRuntimeData
+from .ha_bridge import DerivedChannels, rebuild_devices
 
 _LOGGER = logging.getLogger(__name__)
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_setup_entry(hass: HomeAssistant, entry: AlpacaServerConfigEntry) -> bool:
     """Set up ASCOM Alpaca Server from a config entry."""
-    hass.data.setdefault(DOMAIN, {})
     hass.data.setdefault(ALPACA_SERVER_API_KEY, {})
 
     # Use existing registry if available (survives integration reload),
@@ -56,7 +50,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     except OSError as err:
         # Home Assistant shows the message and tries again later
         raise ConfigEntryNotReady(
-            f"The Alpaca server cannot listen on port {port}: {err}"
+            translation_domain=DOMAIN,
+            translation_key="port_in_use",
+            translation_placeholders={"port": str(port), "error": str(err)},
         ) from err
 
     try:
@@ -64,7 +60,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     except BaseException:
         # The server listens already: without this the port stays in use, and every retry of the setup
         # fails with "port in use" until Home Assistant is restarted
-        hass.data[DOMAIN].pop(entry.entry_id, None)
         try:
             await server.stop()
         except Exception:
@@ -81,22 +76,22 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 async def _async_finish_setup(
     hass: HomeAssistant,
-    entry: ConfigEntry,
+    entry: AlpacaServerConfigEntry,
     registry: AlpacaDeviceRegistry,
     server: AlpacaServer,
-    derived: Any,
+    derived: DerivedChannels,
     port: int,
     discovery: bool,
 ) -> None:
     """Everything of the setup that comes after the server started listening."""
-    # Store internal references
-    hass.data[DOMAIN][entry.entry_id] = {
-        DATA_REGISTRY: registry,
-        DATA_SERVER: server,
-        DATA_LISTEN: (port, discovery),
-        DATA_DERIVED: derived,
-        DATA_FLAGS: derived.flags,
-    }
+    entry.runtime_data = ServerRuntimeData(
+        registry=registry,
+        server=server,
+        port=port,
+        discovery=discovery,
+        derived=derived,
+        derived_flags=derived.flags,
+    )
 
     # Expose the external registration API for client integrations.
     # ASCOM Alpaca Safety (and others) look for hass.data[ALPACA_SERVER_API_KEY].
@@ -127,16 +122,12 @@ async def _async_finish_setup(
     )
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_unload_entry(hass: HomeAssistant, entry: AlpacaServerConfigEntry) -> bool:
     """Unload ASCOM Alpaca Server."""
     if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         return False
 
-    data = hass.data[DOMAIN].pop(entry.entry_id, {})
-    server: AlpacaServer | None = data.get(DATA_SERVER)
-
-    if server:
-        await server.stop()
+    await entry.runtime_data.server.stop()
 
     # DO NOT remove the ALPACA_SERVER_API_KEY so that external integrations
     # don't lose their registration during a config reload.
@@ -145,7 +136,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
-def _listen_settings(entry: ConfigEntry) -> tuple[int, bool]:
+def _listen_settings(entry: AlpacaServerConfigEntry) -> tuple[int, bool]:
     """Port and discovery of the server (the options override the data of the setup)."""
     port = int(
         entry.options.get(
@@ -161,7 +152,7 @@ def _listen_settings(entry: ConfigEntry) -> tuple[int, bool]:
 
 
 async def _async_update_listener(
-    hass: HomeAssistant, entry: ConfigEntry
+    hass: HomeAssistant, entry: AlpacaServerConfigEntry
 ) -> None:
     """Handle an options update.
 
@@ -170,12 +161,12 @@ async def _async_update_listener(
     makes a computed value appear or disappear (dew point, dew point spread): its sensor is created or
     removed by a reload.
     """
-    data = hass.data[DOMAIN].get(entry.entry_id)
-    if data is not None and _listen_settings(entry) == data[DATA_LISTEN]:
-        derived = rebuild_devices(data[DATA_REGISTRY], hass, entry.options)
-        if derived.flags == data[DATA_FLAGS]:
+    runtime: ServerRuntimeData | None = getattr(entry, "runtime_data", None)
+    if runtime is not None and _listen_settings(entry) == (runtime.port, runtime.discovery):
+        derived = rebuild_devices(runtime.registry, hass, entry.options)
+        if derived.flags == runtime.derived_flags:
             _LOGGER.info("Mappings changed, rebuilt the devices")
-            data[DATA_DERIVED] = derived
+            runtime.derived = derived
             return
         _LOGGER.info("The computed dew point values changed, reloading ASCOM Alpaca Server")
     else:

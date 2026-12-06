@@ -238,9 +238,10 @@ ENTRY = types.SimpleNamespace(entry_id="E")
 
 
 def data_for(hass, **mapping):
+    """The part of the runtime data the sensors read."""
     registry = registry_module.AlpacaDeviceRegistry("test")
     options = {"observing_conditions": {prop: [f"sensor.{key}"] for prop, key in mapping.items()}}
-    return {const.DATA_DERIVED: ha_bridge.rebuild_devices(registry, hass, options)}
+    return types.SimpleNamespace(derived=ha_bridge.rebuild_devices(registry, hass, options))
 
 
 def test_the_computed_dew_point_sensor():
@@ -295,7 +296,7 @@ def test_a_sensor_follows_a_new_mapping_without_being_created_again():
     # the dew point is mapped now: the options flow rebuilds the devices and replaces the channels
     registry = registry_module.AlpacaDeviceRegistry("test")
     options = {"observing_conditions": {"temperature": ["sensor.t"], "dewpoint": ["sensor.d"]}}
-    data[const.DATA_DERIVED] = ha_bridge.rebuild_devices(registry, hass, options)
+    data.derived = ha_bridge.rebuild_devices(registry, hass, options)
     run(sensor.async_update())
     assert sensor._attr_native_value == 10.0
 
@@ -306,9 +307,9 @@ def test_the_sensors_are_polled_once_a_minute():
 
 # ---- the sensor platform ------------------------------------------------------------------------------------------------
 def set_up_platform(hass, **mapping):
-    hass.data = {const.DOMAIN: {"E": data_for(hass, **mapping)}}
+    entry = types.SimpleNamespace(entry_id="E", runtime_data=data_for(hass, **mapping))
     added = []
-    run(sensor_module.async_setup_entry(hass, ENTRY, lambda entities, update=False: added.extend(entities)))
+    run(sensor_module.async_setup_entry(hass, entry, lambda entities, update=False: added.extend(entities)))
     return added
 
 

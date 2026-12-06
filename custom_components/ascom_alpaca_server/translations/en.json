@@ -99,5 +99,10 @@
             "name_empty": "The name must not be empty.",
             "name_duplicate": "Another switch has the same name: the names must differ."
         }
+    },
+    "exceptions": {
+        "port_in_use": {
+            "message": "The Alpaca server cannot listen on port {port}: {error}"
+        }
     }
 }

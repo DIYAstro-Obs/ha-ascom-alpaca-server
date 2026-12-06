@@ -14,15 +14,20 @@ from homeassistant.components.sensor import (
     SensorEntity,
     SensorStateClass,
 )
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import UnitOfTemperature
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.entity import DeviceInfo
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import DATA_DERIVED, DOMAIN, INTEGRATION_NAME
+from .alpaca.const import SERVER_VERSION
+from .const import DOMAIN, INTEGRATION_NAME
+from .data import AlpacaServerConfigEntry, ServerRuntimeData
 
 _LOGGER = logging.getLogger(__name__)
+
+# The sensors only read states of Home Assistant: no limit on parallel updates
+PARALLEL_UPDATES = 0
 
 # The values are read from the mapped sensors: no subscription that would have to follow a new mapping
 SCAN_INTERVAL = timedelta(seconds=60)
@@ -35,25 +40,25 @@ DEW_POINT_METHOD = "Computed from temperature and humidity (Magnus formula)"
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
-    async_add_entities: AddEntitiesCallback,
+    entry: AlpacaServerConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up the sensors for the values that can be computed."""
-    data = hass.data[DOMAIN][entry.entry_id]
-    derived = data[DATA_DERIVED]
+    runtime = entry.runtime_data
+    derived = runtime.derived
 
     entities: list[_DerivedSensor] = []
     if derived.dew_point is not None:
-        entities.append(ComputedDewPointSensor(entry, data))
+        entities.append(ComputedDewPointSensor(entry, runtime))
     if derived.spread is not None:
-        entities.append(DewPointSpreadSensor(entry, data))
+        entities.append(DewPointSpreadSensor(entry, runtime))
 
     _remove_stale_entities(hass, entry, {entity.unique_id for entity in entities})
     async_add_entities(entities, True)
 
 
 def _remove_stale_entities(
-    hass: HomeAssistant, entry: ConfigEntry, wanted: set[str]
+    hass: HomeAssistant, entry: AlpacaServerConfigEntry, wanted: set[str]
 ) -> None:
     """Remove the registry entries of values that cannot be computed any more (the mapping changed)."""
     registry = er.async_get(hass)
@@ -69,23 +74,25 @@ class _DerivedSensor(SensorEntity):
     _attr_has_entity_name = True
     _attr_should_poll = True
     _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_native_unit_of_measurement = "°C"
+    _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
     _attr_suggested_display_precision = 1
 
     _field = ""  # attribute of DerivedChannels
     _unique_suffix = ""
 
-    def __init__(self, entry: ConfigEntry, data: dict) -> None:
+    def __init__(self, entry: AlpacaServerConfigEntry, runtime: ServerRuntimeData) -> None:
         self._entry = entry
-        self._data = data
+        self._runtime = runtime
         self._attr_unique_id = f"{entry.entry_id}_{self._unique_suffix}"
         self._attr_native_value: float | None = None
-
-    @property
-    def device_info(self) -> DeviceInfo:
-        return DeviceInfo(
-            identifiers={(DOMAIN, self._entry.entry_id)},
+        # A service inside Home Assistant, not a device of its own
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, entry.entry_id)},
             name=INTEGRATION_NAME,
+            manufacturer="ASCOM Alpaca Server",
+            model="Alpaca server",
+            sw_version=SERVER_VERSION,
+            entry_type=DeviceEntryType.SERVICE,
         )
 
     @property
@@ -95,7 +102,7 @@ class _DerivedSensor(SensorEntity):
 
     async def async_update(self) -> None:
         """Read the value: the channel follows the current mapping."""
-        channel = getattr(self._data[DATA_DERIVED], self._field)
+        channel = getattr(self._runtime.derived, self._field)
         value = None if channel is None else await channel.get_value()
         self._attr_native_value = None if value is None else round(value, 1)
 

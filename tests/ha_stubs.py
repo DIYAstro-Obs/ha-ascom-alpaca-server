@@ -46,11 +46,34 @@ class FakeStates:
 
 
 class HomeAssistantError(Exception):
+    def __init__(self, *args, translation_domain=None, translation_key=None, translation_placeholders=None):
+        super().__init__(*args)
+        self.translation_domain = translation_domain
+        self.translation_key = translation_key
+        self.translation_placeholders = translation_placeholders
+
+
+class ConfigEntryNotReady(HomeAssistantError):
     pass
 
 
-class ConfigEntryNotReady(Exception):
-    pass
+class DeviceInfo:
+    """Like the dataclass of Home Assistant 2026.11: keywords only, known fields only, no access like a dict."""
+
+    FIELDS = frozenset({
+        "configuration_url", "connections", "entry_type", "hw_version", "identifiers", "manufacturer", "model",
+        "model_id", "name", "serial_number", "suggested_area", "sw_version", "translation_key",
+        "translation_placeholders", "via_device",
+    })
+
+    def __init__(self, **fields):
+        unknown = set(fields) - self.FIELDS
+        if unknown:
+            raise TypeError(f"DeviceInfo got unknown fields {sorted(unknown)}")
+        self.__dict__.update(fields)
+
+    def __eq__(self, other):
+        return isinstance(other, DeviceInfo) and vars(self) == vars(other)
 
 
 class FakeServices:
@@ -129,15 +152,25 @@ def install() -> None:
     ha = _mod("homeassistant")
     _mod("homeassistant.config_entries", ConfigEntry=object)
     _mod("homeassistant.core", HomeAssistant=object, Event=object)
-    _mod("homeassistant.const", EVENT_HOMEASSISTANT_STOP="homeassistant_stop")
+    _mod(
+        "homeassistant.const",
+        EVENT_HOMEASSISTANT_STOP="homeassistant_stop",
+        UnitOfTemperature=types.SimpleNamespace(CELSIUS="°C"),
+    )
 
     async def async_get_instance_id(hass):
         return "test-instance"
 
     helpers = _mod("homeassistant.helpers")
     helpers.instance_id = _mod("homeassistant.helpers.instance_id", async_get=async_get_instance_id)
-    helpers.entity = _mod("homeassistant.helpers.entity", DeviceInfo=dict)
-    helpers.entity_platform = _mod("homeassistant.helpers.entity_platform", AddEntitiesCallback=object)
+    helpers.device_registry = _mod(
+        "homeassistant.helpers.device_registry",
+        DeviceInfo=DeviceInfo,
+        DeviceEntryType=types.SimpleNamespace(SERVICE="service"),
+    )
+    helpers.entity_platform = _mod(
+        "homeassistant.helpers.entity_platform", AddConfigEntryEntitiesCallback=object
+    )
     helpers.entity_registry = _mod(
         "homeassistant.helpers.entity_registry",
         async_get=lambda hass: hass.entity_registry,
@@ -148,6 +181,10 @@ def install() -> None:
         @property
         def unique_id(self):  # like Home Assistant's Entity
             return getattr(self, "_attr_unique_id", None)
+
+        @property
+        def device_info(self):
+            return getattr(self, "_attr_device_info", None)
 
     components = _mod("homeassistant.components")
     components.sensor = _mod(

@@ -13,9 +13,10 @@ const = importlib.import_module("ascom_alpaca_server.const")
 
 
 class FakeServer:
-    """Stands for the HTTP server: counts how often it was started."""
+    """Stands for the HTTP server: counts how often it was started and stopped."""
 
     starts = 0
+    stops = 0
 
     def __init__(self, registry, port, discovery):
         self.port = port
@@ -25,7 +26,7 @@ class FakeServer:
         FakeServer.starts += 1
 
     async def stop(self):
-        pass
+        FakeServer.stops += 1
 
 
 class Setup:
@@ -33,6 +34,7 @@ class Setup:
 
     def __init__(self, options=None, data=None):
         FakeServer.starts = 0
+        FakeServer.stops = 0
         self.hass = FakeHass()
         self.hass.states.set("cover.roof", "closed")
         self.hass.states.set("switch.pump", "off")
@@ -65,7 +67,7 @@ class Setup:
 
     @property
     def registry(self):
-        return self.hass.data[const.DOMAIN]["E"][const.DATA_REGISTRY]
+        return self.entry.runtime_data.registry
 
     def device(self, device_type):
         return self.registry.get_device(device_type, 0)
@@ -164,7 +166,7 @@ def test_the_same_port_and_discovery_in_the_options_do_not_reload():
 
 def test_the_options_override_the_data_of_the_setup():
     setup = Setup(options={"alpaca_port": 6000, "alpaca_discovery": False})
-    assert setup.hass.data[const.DOMAIN]["E"][const.DATA_LISTEN] == (6000, False)
+    assert (setup.entry.runtime_data.port, setup.entry.runtime_data.discovery) == (6000, False)
 
     setup.change(dome_cover_entity="cover.roof")
     assert setup.reloads == []
@@ -172,7 +174,7 @@ def test_the_options_override_the_data_of_the_setup():
 
 def test_an_update_before_the_setup_is_done_reloads():
     hass = FakeHass()
-    hass.data = {const.DOMAIN: {}}
+    hass.data = {}
     reloads = []
 
     async def async_reload(entry_id):
@@ -220,7 +222,7 @@ OC_T_H = {"temperature": ["sensor.t"], "humidity": ["sensor.h"]}  # the dew poin
 
 
 def derived_of(setup):
-    return setup.hass.data[const.DOMAIN]["E"][const.DATA_DERIVED]
+    return setup.entry.runtime_data.derived
 
 
 def test_the_sensor_platform_is_set_up_with_the_integration():
@@ -235,7 +237,7 @@ def test_the_platforms_are_unloaded_with_the_integration_and_a_refusal_keeps_it_
 
     setup.hass.config_entries.async_unload_platforms = refuse
     assert asyncio.run(integration.async_unload_entry(setup.hass, setup.entry)) is False
-    assert "E" in setup.hass.data[const.DOMAIN]  # still there
+    assert FakeServer.stops == 0, "a refused unload keeps the server running"
 
 
 def test_a_mapping_that_keeps_the_computed_values_is_rebuilt_in_place():

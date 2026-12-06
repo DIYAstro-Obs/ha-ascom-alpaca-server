@@ -2,6 +2,8 @@
 
 import asyncio
 import importlib
+import json
+import pathlib
 import socket
 import types
 
@@ -107,4 +109,9 @@ def test_the_setup_waits_and_retries_when_the_port_is_in_use(monkeypatch):
 
     with pytest.raises(ha_stubs.ConfigEntryNotReady) as error:
         asyncio.run(integration.async_setup_entry(hass, entry))
-    assert "5555" in str(error.value)
+    # Home Assistant shows the translated message with the port and the reason
+    assert error.value.translation_key == "port_in_use"
+    assert error.value.translation_placeholders["port"] == "5555"
+    assert "address already in use" in error.value.translation_placeholders["error"]
+    strings = json.loads((pathlib.Path(integration.__file__).parent / "strings.json").read_text(encoding="utf-8"))
+    assert "{port}" in strings["exceptions"]["port_in_use"]["message"]

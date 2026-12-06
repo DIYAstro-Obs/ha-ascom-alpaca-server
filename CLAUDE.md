@@ -11,7 +11,7 @@
   "open only while safe").
 - **Layout:** `alpaca/` is the protocol implementation, kept free of Home Assistant (server, device registry,
   models, one handler per device type). `ha_bridge.py` connects it to HA; `derived.py` computes dew point and spread;
-  `unit_conversion.py`, `validation.py`.
+  `unit_conversion.py`, `validation.py`; `data.py` (`entry.runtime_data`), `diagnostics.py`.
 - **Platforms:** sensor (`PLATFORMS` in `const.py`).
 - **Minimum HA:** 2026.2.0 (`hacs.json`) · **Python:** 3.14
 - **Protocol:** answers must follow the ASCOM Alpaca specification (HTTP status, `ErrorNumber`/`ErrorMessage`,
@@ -37,12 +37,11 @@ needs the author's OK, a matching Safety release and a note in both release note
 
 ## Deviations from the guidelines
 
-- Runtime data is in `hass.data[DOMAIN][entry.entry_id]`, not in `entry.runtime_data`. The `hass.data` key of the
-  public API above is intended and stays.
+- The public API above lives in `hass.data["ascom_alpaca_server_api"]`, not in `entry.runtime_data`: it is an
+  interface and survives a reload. Everything else of the entry is in `entry.runtime_data`.
 - `SERVER_VERSION` in `alpaca/const.py` repeats the version: bump it with `manifest.json`.
 
 ## Open modernization
 
 - [ ] GitHub releases (none yet; the author publishes them). Needed before any Marketplace distribution.
-- [ ] Move the per-entry data to `entry.runtime_data`.
-- [ ] Add `diagnostics.py` (port, discovery, mapped entities and registered devices).
+- [ ] Entity names via `translation_key` instead of `_attr_name` (the entity IDs stay).

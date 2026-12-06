@@ -70,7 +70,6 @@ def test_a_failed_setup_after_the_start_stops_the_server(monkeypatch):
     [server] = RecordingServer.instances
     assert server.started == 1
     assert server.stopped == 1, "the port has to be free for the next try"
-    assert "E" not in hass.data[const.DOMAIN]
 
 
 def test_a_successful_setup_keeps_the_server_running(monkeypatch):
