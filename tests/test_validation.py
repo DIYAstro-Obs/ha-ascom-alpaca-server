@@ -48,8 +48,9 @@ def test_switch_name_errors(names, expected):
 class FakeRunner:
     instances = []
 
-    def __init__(self, app):
+    def __init__(self, app, access_log=...):
         self.cleaned = False
+        self.access_log = access_log
         FakeRunner.instances.append(self)
 
     async def setup(self):

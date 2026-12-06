@@ -45,6 +45,20 @@ def _format_device_type(device_type: str) -> str:
     return _DEVICE_TYPE_NAMES.get(device_type.lower(), device_type.capitalize())
 
 
+def sent_by_web_page(headers: Any) -> bool:
+    """The request comes from a script of a web page in a browser.
+
+    Native Alpaca clients (N.I.N.A., ConformU, ...) send neither ``Origin`` nor ``Sec-Fetch-Site``. A browser sends
+    ``Origin`` with every cross-origin request and with every PUT, and ``Sec-Fetch-Site`` with every request. Through
+    DNS rebinding a page on the internet can make the browser believe it talks to its own origin, and then send PUT
+    requests (OpenShutter) to this server: the "commands need PUT" rule does not stop that. ``Sec-Fetch-Site: none``
+    is a URL typed into the address bar or a bookmark, which is allowed (to look at the device list).
+    """
+    if headers.get("Origin"):
+        return True
+    return headers.get("Sec-Fetch-Site", "none").strip().lower() not in ("", "none")
+
+
 class AlpacaServer:
     """ASCOM Alpaca HTTP server with request routing."""
 
@@ -69,7 +83,9 @@ class AlpacaServer:
         self._app = web.Application()
         self._setup_routes()
 
-        self._runner = web.AppRunner(self._app)
+        # No access log: clients poll several times a second, and on log level info every request would
+        # land in the Home Assistant log
+        self._runner = web.AppRunner(self._app, access_log=None)
         await self._runner.setup()
         try:
             self._site = web.TCPSite(self._runner, "0.0.0.0", self.port)
@@ -86,15 +102,19 @@ class AlpacaServer:
             await self._start_discovery()
 
     async def stop(self) -> None:
-        """Stop the HTTP server and discovery responder."""
+        """Stop the HTTP server and discovery responder. Calling it again does nothing."""
         if self._discovery_transport is not None:
             self._discovery_transport.close()
             self._discovery_transport = None
 
-        if self._site is not None:
-            await self._site.stop()
-        if self._runner is not None:
-            await self._runner.cleanup()
+        site, runner = self._site, self._runner
+        self._site = self._runner = None
+        if site is None and runner is None:
+            return
+        if site is not None:
+            await site.stop()
+        if runner is not None:
+            await runner.cleanup()
         _LOGGER.info("Alpaca server stopped")
 
     # --- Route Setup ---
@@ -122,13 +142,29 @@ class AlpacaServer:
 
     # --- Management Endpoints ---
 
+    def _refuse_web_page(self, request: web.Request) -> web.Response | None:
+        """HTTP 403 for a request of a web page (see sent_by_web_page), else None."""
+        if not sent_by_web_page(request.headers):
+            return None
+        _LOGGER.warning(
+            "Refused a request of a web page (Origin %s): %s %s",
+            request.headers.get("Origin", "-"),
+            request.method,
+            request.path,
+        )
+        return self._error_response("Requests from web pages are not accepted", status=403)
+
     async def _mgmt_api_versions(self, request: web.Request) -> web.Response:
+        if (refused := self._refuse_web_page(request)) is not None:
+            return refused
         params = dict(request.query)
         return self._json_response([1], params)
 
     async def _mgmt_configured_devices(
         self, request: web.Request
     ) -> web.Response:
+        if (refused := self._refuse_web_page(request)) is not None:
+            return refused
         devices = []
         for dev in self.registry.get_all_devices():
             devices.append(
@@ -143,6 +179,8 @@ class AlpacaServer:
         return self._json_response(devices, params)
 
     async def _mgmt_description(self, request: web.Request) -> web.Response:
+        if (refused := self._refuse_web_page(request)) is not None:
+            return refused
         desc = {
             "ServerName": SERVER_NAME,
             "Manufacturer": SERVER_MANUFACTURER,
@@ -158,6 +196,9 @@ class AlpacaServer:
         self, request: web.Request
     ) -> web.Response:
         """Route /api/v1/{device_type}/{device_number}/{action} to handler."""
+        # Before the body is read: a refused request does nothing at all
+        if (refused := self._refuse_web_page(request)) is not None:
+            return refused
         device_type = request.match_info.get("device_type", "")
         action = request.match_info.get("action", "")
 

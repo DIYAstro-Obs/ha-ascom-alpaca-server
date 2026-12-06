@@ -89,11 +89,37 @@ class FakeEntityRegistry:
         self.entries = [e for e in self.entries if e.entity_id != entity_id]
 
 
+class FakeBus:
+    """Records the listeners; ``fire`` runs them like Home Assistant's event bus."""
+
+    def __init__(self):
+        self.listeners = []  # [event, callback, removed]
+
+    def async_listen(self, event, cb):
+        item = [event, cb, False]
+        self.listeners.append(item)
+
+        def remove():
+            item[2] = True
+
+        return remove
+
+    def active(self, event):
+        return [cb for name, cb, removed in self.listeners if name == event and not removed]
+
+    async def fire(self, event, data=None):
+        for cb in self.active(event):
+            result = cb(types.SimpleNamespace(event_type=event, data=data or {}))
+            if asyncio.iscoroutine(result):
+                await result
+
+
 class FakeHass:
     def __init__(self):
         self.states = FakeStates()
         self.services = FakeServices()
         self.entity_registry = FakeEntityRegistry()
+        self.bus = FakeBus()
 
 
 def install() -> None:
@@ -102,7 +128,8 @@ def install() -> None:
 
     ha = _mod("homeassistant")
     _mod("homeassistant.config_entries", ConfigEntry=object)
-    _mod("homeassistant.core", HomeAssistant=object)
+    _mod("homeassistant.core", HomeAssistant=object, Event=object)
+    _mod("homeassistant.const", EVENT_HOMEASSISTANT_STOP="homeassistant_stop")
 
     async def async_get_instance_id(hass):
         return "test-instance"

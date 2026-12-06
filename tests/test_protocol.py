@@ -61,11 +61,13 @@ def test_a_put_with_a_missing_or_bad_parameter_is_a_bad_request(params):
 
 # ---- HTTP status ------------------------------------------------------------------------------------------
 class FakeRequest:
-    def __init__(self, path, method="GET", query=None, form=None):
+    def __init__(self, path, method="GET", query=None, form=None, headers=None):
         device_type, number, action = path.strip("/").split("/")[-3:]
         self.match_info = {"device_type": device_type, "device_number": number, "action": action}
         self.method = method
+        self.path = path
         self.query = query or {}
+        self.headers = headers or {}
         self._form = form or {}
 
     async def post(self):

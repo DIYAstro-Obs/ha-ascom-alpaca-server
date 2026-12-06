@@ -6,7 +6,8 @@ import logging
 from typing import Any, Awaitable, Callable
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP
+from homeassistant.core import Event, HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import instance_id
 
@@ -58,6 +59,36 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             f"The Alpaca server cannot listen on port {port}: {err}"
         ) from err
 
+    try:
+        await _async_finish_setup(hass, entry, registry, server, derived, port, discovery)
+    except BaseException:
+        # The server listens already: without this the port stays in use, and every retry of the setup
+        # fails with "port in use" until Home Assistant is restarted
+        hass.data[DOMAIN].pop(entry.entry_id, None)
+        try:
+            await server.stop()
+        except Exception:
+            _LOGGER.exception("Could not stop the Alpaca server after the failed setup")
+        raise
+
+    _LOGGER.info(
+        "ASCOM Alpaca Server started on port %d (discovery: %s)",
+        port,
+        discovery,
+    )
+    return True
+
+
+async def _async_finish_setup(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    registry: AlpacaDeviceRegistry,
+    server: AlpacaServer,
+    derived: Any,
+    port: int,
+    discovery: bool,
+) -> None:
+    """Everything of the setup that comes after the server started listening."""
     # Store internal references
     hass.data[DOMAIN][entry.entry_id] = {
         DATA_REGISTRY: registry,
@@ -85,12 +116,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # Listen for options changes
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
 
-    _LOGGER.info(
-        "ASCOM Alpaca Server started on port %d (discovery: %s)",
-        port,
-        discovery,
+    # Home Assistant does not unload the entries when it shuts down: stop answering requests (OpenShutter
+    # among them) as soon as it stops, not only when the event loop ends. A plain listener, not a once-listener:
+    # removing a once-listener after it has fired is an error.
+    async def _async_stop_server(_event: Event) -> None:
+        await server.stop()
+
+    entry.async_on_unload(
+        hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, _async_stop_server)
     )
-    return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

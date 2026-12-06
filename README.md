@@ -88,7 +88,8 @@ The Alpaca protocol has **no login**. Everyone who can reach the port of the ser
 
 - Run the server only in a network you trust and never forward its port to the internet.
 - Use a firewall or a separate VLAN if other devices or guests share the network.
-- Commands need PUT (see below), which stops a link or a web page in a browser of the network from triggering them. It is **not** a protection against a computer in the network that sends PUT requests on purpose.
+- Commands need PUT (see below), which stops a link or a form on a web page from triggering them. It is **not** a protection against a computer in the network that sends PUT requests on purpose.
+- **Requests of web pages are refused** (HTTP 403): a browser marks every request that a script of a page sends (headers `Origin` or `Sec-Fetch-Site`), astronomy software does not. This stops a page on the internet that makes the browser of a computer in your network talk to the server (DNS rebinding) and could otherwise send PUT requests. Typing an address of the server into the address bar still works, for example to look at `/management/v1/configureddevices`.
 - The roof has its own protection in its firmware and in the safety monitor: do not rely on the Alpaca server alone to keep it closed.
 
 ## ObservingConditions from a weather entity
