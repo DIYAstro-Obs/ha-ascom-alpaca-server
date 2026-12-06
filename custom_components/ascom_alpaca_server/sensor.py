@@ -110,7 +110,7 @@ class _DerivedSensor(SensorEntity):
 class ComputedDewPointSensor(_DerivedSensor):
     """The dew point, computed from temperature and humidity (only exists when no dew point is mapped)."""
 
-    _attr_name = "Dew Point"
+    _attr_translation_key = "dew_point"
     _attr_device_class = SensorDeviceClass.TEMPERATURE
     _attr_extra_state_attributes = {"method": DEW_POINT_METHOD}
     _field = "dew_point"
@@ -124,7 +124,6 @@ class DewPointSpreadSensor(_DerivedSensor):
     an absolute temperature when the user prefers Fahrenheit.
     """
 
-    _attr_name = "Dew Point Spread"
-    _attr_icon = "mdi:water-thermometer"
+    _attr_translation_key = "dew_point_spread"
     _field = "spread"
     _unique_suffix = UNIQUE_ID_DEW_POINT_SPREAD

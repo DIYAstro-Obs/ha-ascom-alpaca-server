@@ -44,4 +44,3 @@ needs the author's OK, a matching Safety release and a note in both release note
 ## Open modernization
 
 - [ ] GitHub releases (none yet; the author publishes them). Needed before any Marketplace distribution.
-- [ ] Entity names via `translation_key` instead of `_attr_name` (the entity IDs stay).

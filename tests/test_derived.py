@@ -253,7 +253,7 @@ def test_the_computed_dew_point_sensor():
 
     assert sensor.available is True
     assert sensor._attr_native_value == 9.3
-    assert sensor._attr_name == "Dew Point"
+    assert sensor.name == "Dew Point"
     assert sensor._attr_unique_id == "E_dew_point"
     assert sensor._attr_native_unit_of_measurement == "°C"
     assert sensor._attr_device_class == "temperature"
@@ -266,7 +266,7 @@ def test_the_spread_sensor_is_no_temperature_to_convert():
     run(sensor.async_update())
 
     assert sensor._attr_native_value == 10.7
-    assert sensor._attr_name == "Dew Point Spread"
+    assert sensor.name == "Dew Point Spread"
     assert sensor._attr_unique_id == "E_dew_point_spread"
     assert sensor._attr_native_unit_of_measurement == "°C"
     # a difference: with the device class "temperature" Home Assistant would convert it like a temperature
@@ -323,7 +323,7 @@ def set_up_platform(hass, **mapping):
 )
 def test_only_the_sensors_of_computed_values_are_created(mapping, names):
     added = set_up_platform(make_hass(t="20", h="50", d="12"), **mapping)
-    assert [entity._attr_name for entity in added] == names
+    assert [entity.name for entity in added] == names
 
 
 def test_a_sensor_of_a_value_that_is_not_computed_any_more_is_removed_from_the_registry():

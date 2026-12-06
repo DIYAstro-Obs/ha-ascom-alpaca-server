@@ -8,6 +8,7 @@ only ``pytest`` is needed. Importing this module installs the stubs and puts
 from __future__ import annotations
 
 import asyncio
+import json
 import sys
 import types
 from datetime import datetime, timezone
@@ -178,9 +179,24 @@ def install() -> None:
     )
 
     class SensorEntity:
+        _platform = "sensor"
+
         @property
         def unique_id(self):  # like Home Assistant's Entity
             return getattr(self, "_attr_unique_id", None)
+
+        @property
+        def name(self):
+            """Like Home Assistant: _attr_name if set, otherwise the translated name of the translation key."""
+            if hasattr(self, "_attr_name"):
+                return self._attr_name
+            key = getattr(self, "_attr_translation_key", None)
+            if key is None:
+                return None
+            domain = type(self).__module__.split(".")[0]
+            strings = json.loads((CUSTOM_COMPONENTS / domain / "strings.json").read_text(encoding="utf-8"))
+            template = strings["entity"][self._platform][key]["name"]
+            return template.format(**(getattr(self, "_attr_translation_placeholders", None) or {}))
 
         @property
         def device_info(self):

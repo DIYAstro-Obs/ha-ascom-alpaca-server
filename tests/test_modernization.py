@@ -93,3 +93,16 @@ def test_nothing_keeps_entry_data_in_hass_data():
     for path in COMPONENT.rglob("*.py"):
         text = path.read_text(encoding="utf-8")
         assert "hass.data[DOMAIN]" not in text and "hass.data.setdefault(DOMAIN" not in text, path.name
+
+
+def test_the_sensors_take_their_names_and_icons_from_the_translations():
+    _, entry = loaded_entry()
+    assert sensor.ComputedDewPointSensor(entry, entry.runtime_data).name == "Dew Point"
+    assert sensor.DewPointSpreadSensor(entry, entry.runtime_data).name == "Dew Point Spread"
+    for path in COMPONENT.glob("*.py"):
+        text = path.read_text(encoding="utf-8")
+        assert "_attr_name" not in text and "_attr_icon" not in text, path.name
+    icons = json.loads((COMPONENT / "icons.json").read_text(encoding="utf-8"))["entity"]
+    entities = json.loads((COMPONENT / "strings.json").read_text(encoding="utf-8"))["entity"]
+    for platform, keys in icons.items():
+        assert set(keys) <= set(entities[platform]), platform

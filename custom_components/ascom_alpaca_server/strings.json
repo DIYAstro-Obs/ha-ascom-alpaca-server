@@ -104,5 +104,15 @@
         "port_in_use": {
             "message": "The Alpaca server cannot listen on port {port}: {error}"
         }
+    },
+    "entity": {
+        "sensor": {
+            "dew_point": {
+                "name": "Dew Point"
+            },
+            "dew_point_spread": {
+                "name": "Dew Point Spread"
+            }
+        }
     }
 }
