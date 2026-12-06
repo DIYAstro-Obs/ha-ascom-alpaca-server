@@ -1,6 +1,9 @@
 {
   "domain": "ascom_alpaca_server",
   "name": "ASCOM Alpaca Server",
+  "categories": [
+    "other_ecosystems"
+  ],
   "codeowners": [
     "@DIYAstro",
     "@DiMoGro1"
