@@ -33,12 +33,25 @@ def test_number_entity_range_comes_from_max_attribute():
     ]
 
 
-def test_brightness_is_clamped_to_entity_range():
+@pytest.mark.parametrize("brightness", ["101", "500", "-1"])
+def test_a_brightness_outside_the_range_is_an_invalid_value_and_the_panel_stays_off(brightness):
+    """ASCOM: CalibratorOn with a brightness outside 0..MaxBrightness throws InvalidValueException (0x401); it
+    used to be clamped, so the client did not know the panel was not at the brightness it asked for."""
     hass = FakeHass()
     hass.states.set("number.panel", "0", {"max": 100})
     handler = handler_for(hass, "", "number.panel")
-    call(handler, "calibratoron", {"Brightness": "500"})
-    assert hass.services.calls[-1][2]["value"] == 100
+    result = call(handler, "calibratoron", {"Brightness": brightness})
+    assert result["ErrorNumber"] == 0x401
+    assert brightness in result["ErrorMessage"]
+    assert hass.services.calls == []
+
+
+@pytest.mark.parametrize("brightness", ["0", "100"])
+def test_the_limits_of_the_range_are_accepted(brightness):
+    hass = FakeHass()
+    hass.states.set("number.panel", "0", {"max": 100})
+    result = call(handler_for(hass, "", "number.panel"), "calibratoron", {"Brightness": brightness})
+    assert result.get("ErrorNumber", 0) == 0
 
 
 @pytest.mark.parametrize("params", [{}, {"Brightness": "abc"}, {"brightness": "50"}])

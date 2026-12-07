@@ -13,6 +13,7 @@ from typing import Any
 
 from ..models import ActionHandler, CalibratorChannel
 from ._common import (
+    ERROR_INVALID_VALUE,
     ERROR_UNSPECIFIED,
     bad_request,
     common_device_info,
@@ -99,8 +100,14 @@ def create_covercalibrator_handler(
                 brightness = int(params["Brightness"])
             except (KeyError, ValueError, TypeError):
                 return bad_request("Parameter 'Brightness' missing or invalid")
-            # Clamp to valid range
-            brightness = max(0, min(brightness, channel.get_max_brightness()))
+            # ASCOM: a brightness outside 0..MaxBrightness is an InvalidValueException, not a value to clamp
+            # (a client would not know that the panel is not at the brightness it asked for)
+            max_brightness = channel.get_max_brightness()
+            if not 0 <= brightness <= max_brightness:
+                return driver_error(
+                    ERROR_INVALID_VALUE,
+                    f"Brightness {brightness} is outside the range 0 to {max_brightness}",
+                )
             await channel.turn_on(brightness)
             return {"Value": None}
 
